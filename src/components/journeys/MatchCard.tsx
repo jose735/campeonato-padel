@@ -67,7 +67,7 @@ function PredictionDot({
   value: number;
 }) {
   return (
-    <span className="inline-flex items-center gap-1.5" title={label}>
+    <span className="inline-flex items-center gap-1 sm:gap-1.5" title={label}>
       <span
         className={`h-2.5 w-2.5 shrink-0 rounded-full ${color}`}
         aria-hidden="true"
@@ -317,7 +317,7 @@ export default function MatchCard({
 
       {/* Pronóstico */}
       {showPrediction && (
-        <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 border-t border-neutral-100 bg-neutral-50 px-3 py-1.5 text-[13px] text-neutral-500">
+        <div className="flex flex-nowrap items-center justify-center gap-x-2 overflow-hidden whitespace-nowrap border-t border-neutral-100 bg-neutral-50 px-2 py-1.5 text-xs text-neutral-500 max-[359px]:gap-x-1 max-[359px]:px-1.5 max-[359px]:text-[11px] sm:gap-x-3 sm:px-3 sm:text-[13px]">
           {prediction && percentages ? (
             <>
               {/* Mismo orden que las parejas: arriba a la izquierda, abajo a la derecha */}
@@ -339,14 +339,14 @@ export default function MatchCard({
               <span className="text-neutral-300" aria-hidden="true">
                 |
               </span>
-              <span>
+              <span className="inline-flex items-center gap-1">
                 <span className="font-semibold tabular-nums text-primary-700">
                   (
                   {prediction.scores
                     .map((s) => `${s.scoreA} - ${s.scoreB}`)
                     .join(" o ")}
                   )
-                </span>{" "}
+                </span>
                 <span
                   className={`font-semibold ${CONFIDENCE_CLASS[prediction.confidence]}`}
                   title={
@@ -359,12 +359,12 @@ export default function MatchCard({
                 </span>
                 {prediction.historyFactor < 1 && (
                   <span
-                    className="ml-1 inline-flex translate-y-0.5 text-warning-600"
+                    className="inline-flex text-warning-600"
                     title={`Historial limitado: pronóstico ajustado (factor ${prediction.historyFactor.toFixed(2).replace(".", ",")})`}
                     aria-label="Historial limitado"
                     role="img"
                   >
-                    <TriangleAlert size={14} aria-hidden="true" />
+                    <TriangleAlert size={13} aria-hidden="true" />
                   </span>
                 )}
               </span>
