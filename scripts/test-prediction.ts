@@ -14,6 +14,7 @@ import {
   pairRecord,
   predictMatch,
   rivalRecord,
+  roundPercentages,
 } from "../src/lib/prediction/predictionEngine.ts";
 
 let passed = 0;
@@ -141,6 +142,27 @@ test("Rivales: registro desde la perspectiva del jugador", () => {
   const r = rivalRecord(javiManu, JAVI, X);
   assert.deepEqual([r.pj, r.pg, r.pp, r.pf, r.pc], [8, 7, 1, 112, 72]);
   assert.equal(rivalRecord(javiManu, JAVI, MANU).pj, 0);
+});
+
+test("Redondeo: los porcentajes siempre suman 100", () => {
+  // Casos que con Math.round suman 99 o 101
+  assert.deepEqual(roundPercentages(90.1085, 5.4125, 4.479), [90, 5, 5]);
+  assert.deepEqual(roundPercentages(33.5, 33.4, 33.1), [34, 33, 33]);
+  assert.deepEqual(roundPercentages(40.6, 18.8, 40.6), [41, 18, 41]);
+  // Parejas iguales: mismo número para ambas
+  assert.deepEqual(roundPercentages(40.181, 19.638, 40.181), [40, 20, 40]);
+  assert.deepEqual(roundPercentages(41.941, 16.118, 41.941), [42, 16, 42]);
+  // Barrido: suma 100 y ninguno se aleja más de 1 punto del valor real
+  for (let p = 0.01; p < 1; p += 0.0037) {
+    for (const n of [16, 24]) {
+      const r = outcomeFromPointProbability(p, n);
+      const rounded = roundPercentages(r.winA, r.draw, r.winB);
+      assert.equal(rounded[0] + rounded[1] + rounded[2], 100, `p=${p} N=${n}`);
+      [r.winA, r.draw, r.winB].forEach((v, i) =>
+        assert.ok(Math.abs(v - rounded[i]) < 1, `p=${p} N=${n} i=${i}`),
+      );
+    }
+  }
 });
 
 console.log(`\n${passed} pruebas OK`);

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { Eye, EyeOff, Flag, RotateCcw, X } from "lucide-react";
 
@@ -158,13 +158,14 @@ export default function JourneyDetailPage() {
     return result;
   }, [predictionHistory, savedPredictions, journey, matches]);
 
-  const loadPredictionData = (targetJourneyId: number) => {
-    setPredictionError(false);
+  // Solo setState en callbacks async (mismo patrón que el resto de la página)
+  const loadPredictionData = useCallback((targetJourneyId: number) => {
     void Promise.all([
       getPredictionHistory(),
       getSavedPredictions(targetJourneyId),
     ])
       .then(([history, rows]) => {
+        setPredictionError(false);
         setPredictionHistory(history);
         setSavedPredictions({ journeyId: targetJourneyId, rows });
       })
@@ -172,14 +173,27 @@ export default function JourneyDetailPage() {
         console.error(err);
         setPredictionError(true);
       });
-  };
+  }, []);
+
+  // Con el pronóstico activado, cargar los datos de la jornada actual
+  // (al activarlo y también al pasar de una jornada a otra).
+  const currentJourneyId = journey?.id;
+  const loadedJourneyId = savedPredictions?.journeyId;
+  useEffect(() => {
+    if (!showPrediction || currentJourneyId == null) return;
+    if (loadedJourneyId === currentJourneyId) return;
+    loadPredictionData(currentJourneyId);
+  }, [showPrediction, currentJourneyId, loadedJourneyId, loadPredictionData]);
 
   const handleTogglePrediction = () => {
     const next = !showPrediction;
     setShowPrediction(next);
 
-    // Se recarga cada vez que se activa, para incluir cambios recientes
-    if (next && journey) loadPredictionData(journey.id);
+    // Al activarlo se descarta lo cargado, para incluir cambios recientes
+    if (next) {
+      setPredictionError(false);
+      setSavedPredictions(null);
+    }
   };
 
   const matchesByRound = useMemo(() => {

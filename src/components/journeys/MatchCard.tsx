@@ -1,7 +1,8 @@
 import type { JourneyMatch, Player } from "@/types";
-import type {
-  MatchPredictionResult,
-  PredictionConfidence,
+import {
+  roundPercentages,
+  type MatchPredictionResult,
+  type PredictionConfidence,
 } from "@/lib/prediction/predictionEngine";
 
 interface MatchCardProps {
@@ -30,13 +31,20 @@ const DOT_WIN = "bg-success-500";
 const DOT_DRAW = "bg-neutral-400";
 const DOT_LOSS = "bg-danger-500";
 
-/** Pareja favorita según el pronóstico (null si están parejas) */
-function predictedFavorite(
+/** Porcentajes enteros [A, empate, B] que siempre suman 100 */
+function displayPercentages(
   prediction: MatchPredictionResult | undefined,
-): "A" | "B" | null {
+): [number, number, number] | null {
   if (!prediction) return null;
-  const winA = Math.round(prediction.winA);
-  const winB = Math.round(prediction.winB);
+  return roundPercentages(prediction.winA, prediction.draw, prediction.winB);
+}
+
+/** Pareja favorita según los porcentajes mostrados (null si están parejas) */
+function predictedFavorite(
+  percentages: [number, number, number] | null,
+): "A" | "B" | null {
+  if (!percentages) return null;
+  const [winA, , winB] = percentages;
   if (winA === winB) return null;
   return winA > winB ? "A" : "B";
 }
@@ -172,7 +180,8 @@ export default function MatchCard({
 }: MatchCardProps) {
   const registered = isRegistered(match);
 
-  const favorite = predictedFavorite(prediction);
+  const percentages = displayPercentages(prediction);
+  const favorite = predictedFavorite(percentages);
   const favoriteDot = { color: DOT_WIN, label: "Favorita en el pronóstico" };
   const underdogDot = { color: DOT_LOSS, label: "No favorita en el pronóstico" };
   const evenDot = { color: DOT_DRAW, label: "Pronóstico parejo" };
@@ -308,22 +317,23 @@ export default function MatchCard({
       {/* Pronóstico */}
       {showPrediction && (
         <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 border-t border-neutral-100 bg-neutral-50 px-3 py-1.5 text-[13px] text-neutral-500">
-          {prediction ? (
+          {prediction && percentages ? (
             <>
+              {/* Mismo orden que las parejas: arriba a la izquierda, abajo a la derecha */}
               <PredictionDot
-                color={favorite === null ? DOT_DRAW : DOT_WIN}
-                label="Victoria de la favorita"
-                value={Math.round(Math.max(prediction.winA, prediction.winB))}
+                color={dotA?.color ?? DOT_DRAW}
+                label={`Victoria de la pareja de arriba (${dotA?.label ?? ""})`}
+                value={percentages[0]}
               />
               <PredictionDot
                 color={DOT_DRAW}
                 label="Empate"
-                value={Math.round(prediction.draw)}
+                value={percentages[1]}
               />
               <PredictionDot
-                color={favorite === null ? DOT_DRAW : DOT_LOSS}
-                label="Victoria de la otra pareja"
-                value={Math.round(Math.min(prediction.winA, prediction.winB))}
+                color={dotB?.color ?? DOT_DRAW}
+                label={`Victoria de la pareja de abajo (${dotB?.label ?? ""})`}
+                value={percentages[2]}
               />
               <span className="text-neutral-300" aria-hidden="true">
                 |

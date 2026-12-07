@@ -237,6 +237,37 @@ export function confidenceLevel(avgFc: number): PredictionConfidence {
   return "Baja";
 }
 
+/**
+ * Redondea [victoria A, empate, victoria B] a enteros que siempre suman 100
+ * (método del mayor resto). Si ambas parejas tienen la misma probabilidad,
+ * reciben el mismo número y el ajuste va al empate.
+ */
+export function roundPercentages(
+  winA: number,
+  draw: number,
+  winB: number,
+): [number, number, number] {
+  const total = winA + draw + winB;
+  const scaled = [winA, draw, winB].map((v) => (total > 0 ? (v * 100) / total : 0));
+
+  if (Math.abs(scaled[0] - scaled[2]) < 1e-9) {
+    const side = Math.round(scaled[0]);
+    return [side, 100 - 2 * side, side];
+  }
+
+  const floors = scaled.map(Math.floor);
+  let missing = 100 - floors.reduce((s, v) => s + v, 0);
+  const order = [0, 1, 2].sort(
+    (i, j) => scaled[j] - floors[j] - (scaled[i] - floors[i]) || (i === 1 ? -1 : j === 1 ? 1 : 0),
+  );
+  for (const i of order) {
+    if (missing <= 0) break;
+    floors[i] += 1;
+    missing -= 1;
+  }
+  return [floors[0], floors[1], floors[2]];
+}
+
 /** Probabilidades y marcador a partir de la probabilidad por punto de A */
 export function outcomeFromPointProbability(pAB: number, n: number) {
   const dist = binomialDistribution(n, pAB);
