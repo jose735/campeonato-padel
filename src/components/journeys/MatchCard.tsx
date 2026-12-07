@@ -1,4 +1,8 @@
 import type { JourneyMatch, Player } from "@/types";
+import type {
+  MatchPredictionResult,
+  PredictionConfidence,
+} from "@/lib/prediction/predictionEngine";
 
 interface MatchCardProps {
   match: JourneyMatch;
@@ -16,33 +20,32 @@ interface MatchCardProps {
   grouped?: boolean;
   /** Muestra la franja de pronóstico encima de la barra de proporción */
   showPrediction?: boolean;
+  /** Pronóstico calculado; undefined mientras se carga el historial */
+  prediction?: MatchPredictionResult;
+  /** No se pudo cargar el historial para el pronóstico */
+  predictionError?: boolean;
 }
 
-type PredictionConfidence = "Alta" | "Media" | "Baja";
+const DOT_WIN = "bg-success-500";
+const DOT_DRAW = "bg-neutral-400";
+const DOT_LOSS = "bg-danger-500";
 
-interface MatchPrediction {
-  win: number;
-  draw: number;
-  loss: number;
-  scoreA: number;
-  scoreB: number;
-  confidence: PredictionConfidence;
+/** Pareja favorita según el pronóstico (null si están parejas) */
+function predictedFavorite(
+  prediction: MatchPredictionResult | undefined,
+): "A" | "B" | null {
+  if (!prediction) return null;
+  const winA = Math.round(prediction.winA);
+  const winB = Math.round(prediction.winB);
+  if (winA === winB) return null;
+  return winA > winB ? "A" : "B";
 }
-
-/** Valores fijos hasta definir la fórmula de pronóstico */
-const PLACEHOLDER_PREDICTION: MatchPrediction = {
-  win: 35,
-  draw: 25,
-  loss: 40,
-  scoreA: 8,
-  scoreB: 16,
-  confidence: "Alta",
-};
 
 const CONFIDENCE_CLASS: Record<PredictionConfidence, string> = {
   Alta: "text-success-700",
   Media: "text-warning-700",
   Baja: "text-danger-700",
+  "Sin historial": "text-neutral-500",
 };
 
 function PredictionDot({
@@ -91,6 +94,8 @@ interface TeamRowProps {
   isWinner: boolean;
   scoreLimit: number;
   onScoreChange: (raw: string) => void;
+  /** Punto de pronóstico a la izquierda del nombre */
+  predictionDot?: { color: string; label: string };
 }
 
 function TeamRow({
@@ -100,6 +105,7 @@ function TeamRow({
   isWinner,
   scoreLimit,
   onScoreChange,
+  predictionDot,
 }: TeamRowProps) {
   return (
     <div
@@ -108,6 +114,14 @@ function TeamRow({
       }`}
     >
       <div className="flex min-w-0 items-center gap-3">
+        {predictionDot && (
+          <span
+            className={`h-2.5 w-2.5 shrink-0 rounded-full ${predictionDot.color}`}
+            title={predictionDot.label}
+            aria-label={predictionDot.label}
+            role="img"
+          />
+        )}
         <p
           className={`truncate text-[17px] ${
             isWinner
@@ -153,8 +167,29 @@ export default function MatchCard({
   onScoreChange,
   grouped = false,
   showPrediction = false,
+  prediction,
+  predictionError = false,
 }: MatchCardProps) {
   const registered = isRegistered(match);
+
+  const favorite = predictedFavorite(prediction);
+  const favoriteDot = { color: DOT_WIN, label: "Favorita en el pronóstico" };
+  const underdogDot = { color: DOT_LOSS, label: "No favorita en el pronóstico" };
+  const evenDot = { color: DOT_DRAW, label: "Pronóstico parejo" };
+  const dotA = !showPrediction || !prediction
+    ? undefined
+    : favorite === null
+      ? evenDot
+      : favorite === "A"
+        ? favoriteDot
+        : underdogDot;
+  const dotB = !showPrediction || !prediction
+    ? undefined
+    : favorite === null
+      ? evenDot
+      : favorite === "B"
+        ? favoriteDot
+        : underdogDot;
 
   const playerA1 = getPlayer(players, match.playerA1Id);
   const playerA2 = getPlayer(players, match.playerA2Id);
@@ -254,6 +289,7 @@ export default function MatchCard({
           isWinner={winnerIsA}
           scoreLimit={scoreLimit}
           onScoreChange={handleScoreAChange}
+          predictionDot={dotA}
         />
 
         <TeamRow
@@ -265,41 +301,56 @@ export default function MatchCard({
           isWinner={winnerIsB}
           scoreLimit={scoreLimit}
           onScoreChange={handleScoreBChange}
+          predictionDot={dotB}
         />
       </div>
 
-      {/* Pronóstico (por ahora valores fijos) */}
+      {/* Pronóstico */}
       {showPrediction && (
-        <div className="flex items-center justify-center gap-3 border-t border-neutral-100 bg-neutral-50 px-3 py-1.5 text-[13px] text-neutral-500">
-          <PredictionDot
-            color="bg-success-500"
-            label="Victoria"
-            value={PLACEHOLDER_PREDICTION.win}
-          />
-          <PredictionDot
-            color="bg-warning-500"
-            label="Empate"
-            value={PLACEHOLDER_PREDICTION.draw}
-          />
-          <PredictionDot
-            color="bg-danger-500"
-            label="Derrota"
-            value={PLACEHOLDER_PREDICTION.loss}
-          />
-          <span className="text-neutral-300" aria-hidden="true">
-            |
-          </span>
-          <span>
-            <span className="font-semibold tabular-nums text-primary-700">
-              ({PLACEHOLDER_PREDICTION.scoreA} - {PLACEHOLDER_PREDICTION.scoreB}
-              )
-            </span>{" "}
-            <span
-              className={`font-semibold ${CONFIDENCE_CLASS[PLACEHOLDER_PREDICTION.confidence]}`}
-            >
-              {PLACEHOLDER_PREDICTION.confidence}
+        <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 border-t border-neutral-100 bg-neutral-50 px-3 py-1.5 text-[13px] text-neutral-500">
+          {prediction ? (
+            <>
+              <PredictionDot
+                color={favorite === null ? DOT_DRAW : DOT_WIN}
+                label="Victoria de la favorita"
+                value={Math.round(Math.max(prediction.winA, prediction.winB))}
+              />
+              <PredictionDot
+                color={DOT_DRAW}
+                label="Empate"
+                value={Math.round(prediction.draw)}
+              />
+              <PredictionDot
+                color={favorite === null ? DOT_DRAW : DOT_LOSS}
+                label="Victoria de la otra pareja"
+                value={Math.round(Math.min(prediction.winA, prediction.winB))}
+              />
+              <span className="text-neutral-300" aria-hidden="true">
+                |
+              </span>
+              <span>
+                <span className="font-semibold tabular-nums text-primary-700">
+                  (
+                  {prediction.scores
+                    .map((s) => `${s.scoreA} - ${s.scoreB}`)
+                    .join(" o ")}
+                  )
+                </span>{" "}
+                <span
+                  className={`font-semibold ${CONFIDENCE_CLASS[prediction.confidence]}`}
+                  title={`Factor de confianza: ${Math.round(prediction.confidenceFactor * 100)}%`}
+                >
+                  {prediction.confidence}
+                </span>
+              </span>
+            </>
+          ) : predictionError ? (
+            <span className="text-danger-600">
+              No se pudo calcular el pronóstico
             </span>
-          </span>
+          ) : (
+            <span>Calculando pronóstico…</span>
+          )}
         </div>
       )}
 

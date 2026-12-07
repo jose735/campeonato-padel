@@ -12,6 +12,15 @@ import { useAuthStore } from "@/store/auth-store";
 import { can } from "@/lib/permissions";
 import { isDeletedTournamentId } from "@/lib/constants";
 import { getJourneyById } from "@/services/journeyService";
+import {
+  getPredictionHistory,
+  historyBeforeJourney,
+  type PredictionHistoryMatch,
+} from "@/services/predictionService";
+import {
+  predictMatch,
+  type MatchPredictionResult,
+} from "@/lib/prediction/predictionEngine";
 
 import RoundSection from "@/components/journeys/RoundSection";
 import JourneyStandings from "@/components/journeys/JourneyStandings";
@@ -52,6 +61,10 @@ export default function JourneyDetailPage() {
   const [isImageOpen, setIsImageOpen] = useState(false);
   const [isFieldsModalOpen, setIsFieldsModalOpen] = useState(false);
   const [showPrediction, setShowPrediction] = useState(false);
+  const [predictionHistory, setPredictionHistory] = useState<
+    PredictionHistoryMatch[] | null
+  >(null);
+  const [predictionError, setPredictionError] = useState(false);
   const [fieldsSnapshot, setFieldsSnapshot] = useState<number[]>([]);
 
   const isValidId = Boolean(journeyId) && !Number.isNaN(journeyId);
@@ -116,6 +129,46 @@ export default function JourneyDetailPage() {
 
   const isCopaKolari =
     tournament?.description?.trim().toLowerCase() === "copa kolari";
+
+  // Pronóstico de cada partido usando solo jornadas anteriores a esta
+  const predictions = useMemo(() => {
+    const result = new Map<number, MatchPredictionResult>();
+    if (!predictionHistory || !journey) return result;
+
+    const history = historyBeforeJourney(
+      predictionHistory,
+      journey.id,
+      journey.journeyDate,
+    );
+    for (const m of matches) {
+      result.set(
+        m.id,
+        predictMatch(
+          history,
+          [m.playerA1Id, m.playerA2Id],
+          [m.playerB1Id, m.playerB2Id],
+          journey.scoreLimit,
+        ),
+      );
+    }
+    return result;
+  }, [predictionHistory, journey, matches]);
+
+  const handleTogglePrediction = () => {
+    const next = !showPrediction;
+    setShowPrediction(next);
+
+    // Se recarga el historial cada vez que se activa, para incluir cambios recientes
+    if (next) {
+      setPredictionError(false);
+      void getPredictionHistory()
+        .then(setPredictionHistory)
+        .catch((err) => {
+          console.error(err);
+          setPredictionError(true);
+        });
+    }
+  };
 
   const matchesByRound = useMemo(() => {
     const grouped = new Map<number, typeof matches>();
@@ -372,7 +425,7 @@ export default function JourneyDetailPage() {
                 <Button
                   variant="secondary"
                   icon={showPrediction ? EyeOff : Eye}
-                  onClick={() => setShowPrediction((v) => !v)}
+                  onClick={handleTogglePrediction}
                   aria-pressed={showPrediction}
                   className={
                     showPrediction
@@ -421,6 +474,8 @@ export default function JourneyDetailPage() {
                 isLocked={isLocked}
                 canEdit={canEdit && !isDeleted}
                 showPrediction={showPrediction}
+                predictions={predictions}
+                predictionError={predictionError}
                 onSaveRound={handleSaveRound}
               />
             ))}

@@ -7,6 +7,7 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "eslint .",
+    "test:prediction": "node scripts/test-prediction.ts",
     "preview": "vite preview"
   },
   "dependencies": {

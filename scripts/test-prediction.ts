@@ -1,0 +1,146 @@
+/**
+ * Pruebas del motor de pronósticos contra los ejemplos del documento
+ * "Formula de pronosticos Padel". Ejecutar con: npm run test:prediction
+ */
+import assert from "node:assert/strict";
+import {
+  type HistoryMatch,
+  confidenceFactor,
+  combinedPerformance,
+  convertResultsPerformance,
+  expectedResult,
+  individualRecord,
+  outcomeFromPointProbability,
+  pairRecord,
+  predictMatch,
+  rivalRecord,
+} from "../src/lib/prediction/predictionEngine.ts";
+
+let passed = 0;
+function test(name: string, fn: () => void) {
+  fn();
+  passed += 1;
+  console.log(`  ok  ${name}`);
+}
+const near = (actual: number, expected: number, tol = 0.005, msg?: string) =>
+  assert.ok(Math.abs(actual - expected) <= tol, msg ?? `${actual} ≉ ${expected}`);
+
+test("Sección 8: probabilidades de victoria/empate/derrota", () => {
+  const cases: [number, number, number, number, number][] = [
+    [0.5, 16, 40.18, 19.64, 40.18],
+    [0.5, 24, 41.94, 16.12, 41.94],
+    [0.55, 16, 56.29, 18.12, 25.59],
+    [0.55, 24, 61.51, 14.29, 24.2],
+    [0.6, 16, 71.61, 14.17, 14.23],
+    [0.6, 24, 78.7, 9.88, 11.43],
+  ];
+  for (const [p, n, w, e, l] of cases) {
+    const r = outcomeFromPointProbability(p, n);
+    near(r.winA, w, 0.006, `victoria p=${p} N=${n}: ${r.winA}`);
+    near(r.draw, e, 0.006, `empate p=${p} N=${n}: ${r.draw}`);
+    near(r.winB, l, 0.006, `derrota p=${p} N=${n}: ${r.winB}`);
+  }
+});
+
+test("Sección 9: marcador más probable (con empates)", () => {
+  const cases: [number, string, string][] = [
+    [0.3, "5-11", "7-17"],
+    [0.4, "6-10", "9-15|10-14"],
+    [0.45, "7-9", "11-13"],
+    [0.5, "8-8", "12-12"],
+    [0.55, "9-7", "13-11"],
+    [0.6, "10-6", "14-10|15-9"],
+    [0.65, "11-5", "16-8"],
+    [0.7, "11-5", "17-7"],
+    [0.8, "13-3", "19-5|20-4"],
+  ];
+  const fmt = (p: number, n: number) =>
+    outcomeFromPointProbability(p, n)
+      .scores.map((s) => `${s.scoreA}-${s.scoreB}`)
+      .join("|");
+  for (const [p, s16, s24] of cases) {
+    assert.equal(fmt(p, 16), s16, `16 pts p=${p}`);
+    assert.equal(fmt(p, 24), s24, `24 pts p=${p}`);
+  }
+});
+
+test("Sección 3.4: factor de confianza", () => {
+  near(confidenceFactor(1, 12), 0.077, 0.0005);
+  near(confidenceFactor(5, 8), 0.385, 0.0005);
+  near(confidenceFactor(10, 10), 0.5, 0.0005);
+  near(confidenceFactor(50, 12), 0.806, 0.0005);
+  near(confidenceFactor(100, 8), 0.926, 0.0005);
+  assert.equal(confidenceFactor(0, 12), 0);
+});
+
+// Historial sintético: Javi(1) + Manu(2) — 8 partidos, 7 ganados, PF 112, PC 72
+// (como en el documento: PJ24 = (184 - 16·8) / 8 = 7, PJ16 = 1)
+const JAVI = 1, MANU = 2, X = 90, Y = 91;
+const javiManu: HistoryMatch[] = [
+  ...Array.from({ length: 7 }, () => ({ teamA: [JAVI, MANU], teamB: [X, Y], scoreA: 15, scoreB: 9 }) as HistoryMatch),
+  { teamA: [X, Y], teamB: [JAVI, MANU], scoreA: 9, scoreB: 7 },
+];
+
+test("Sección 3.1/3.2: RP y RR de Javi + Manu", () => {
+  const r = pairRecord(javiManu, JAVI, MANU);
+  assert.deepEqual([r.pj, r.pg, r.pe, r.pp, r.pf, r.pc], [8, 7, 0, 1, 112, 72]);
+  near(r.pf / (r.pf + r.pc), 0.6087, 0.0001);
+  near((r.pg + 0.5 * r.pe) / r.pj, 0.875, 1e-9);
+});
+
+test("Sección 3.3: RR_CONVERTIDO exacto cumple RR = ER(N, p)", () => {
+  const r = pairRecord(javiManu, JAVI, MANU); // 7 a 24 puntos y 1 a 16
+  assert.equal(r.byFormat.get(24), 7);
+  assert.equal(r.byFormat.get(16), 1);
+  const p = convertResultsPerformance(r);
+  near((7 * expectedResult(24, p) + expectedResult(16, p)) / 8, 0.875, 1e-9);
+  const R = combinedPerformance(r);
+  near(R, 0.8 * (112 / 184) + 0.2 * p, 1e-12);
+});
+
+test("Sección 3.3: RR_CONVERTIDO mezcla formatos 16 y 24", () => {
+  const mixed: HistoryMatch[] = [
+    { teamA: [1, 2], teamB: [3, 4], scoreA: 10, scoreB: 6 },
+    { teamA: [1, 2], teamB: [3, 4], scoreA: 14, scoreB: 10 },
+    { teamA: [1, 2], teamB: [3, 4], scoreA: 8, scoreB: 16 },
+  ];
+  const r = individualRecord(mixed, 1);
+  assert.equal(r.byFormat.get(16), 1);
+  assert.equal(r.byFormat.get(24), 2);
+  const p = convertResultsPerformance(r);
+  near((expectedResult(16, p) + 2 * expectedResult(24, p)) / 3, 2 / 3, 1e-9);
+});
+
+test("Sección 10: cuatro jugadores nuevos → parejo y sin historial", () => {
+  for (const [n, w, e, s] of [[16, 40.18, 19.64, "8-8"], [24, 41.94, 16.12, "12-12"]] as const) {
+    const r = predictMatch([], [1, 2], [3, 4], n);
+    near(r.winA, w, 0.006);
+    near(r.draw, e, 0.006);
+    near(r.winB, w, 0.006);
+    assert.equal(r.scores.map((x) => `${x.scoreA}-${x.scoreB}`).join("|"), s);
+    assert.equal(r.confidence, "Sin historial");
+  }
+});
+
+test("Simetría: invertir las parejas invierte el pronóstico", () => {
+  const history: HistoryMatch[] = [
+    ...javiManu,
+    { teamA: [JAVI, X], teamB: [MANU, Y], scoreA: 13, scoreB: 11 },
+    { teamA: [MANU, X], teamB: [JAVI, Y], scoreA: 8, scoreB: 16 },
+    { teamA: [Y, JAVI], teamB: [X, MANU], scoreA: 12, scoreB: 12 },
+  ];
+  const ab = predictMatch(history, [JAVI, MANU], [X, Y], 24);
+  const ba = predictMatch(history, [X, Y], [JAVI, MANU], 24);
+  near(ab.winA, ba.winB, 1e-9);
+  near(ab.draw, ba.draw, 1e-9);
+  near(ab.winB, ba.winA, 1e-9);
+  assert.ok(ab.winA > ab.winB, "Javi/Manu deberían ser favoritos");
+});
+
+test("Rivales: registro desde la perspectiva del jugador", () => {
+  const r = rivalRecord(javiManu, JAVI, X);
+  assert.deepEqual([r.pj, r.pg, r.pp, r.pf, r.pc], [8, 7, 1, 112, 72]);
+  assert.equal(rivalRecord(javiManu, JAVI, MANU).pj, 0);
+});
+
+console.log(`\n${passed} pruebas OK`);

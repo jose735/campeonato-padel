@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { ChevronDown, Check, Pencil, Loader2 } from "lucide-react";
 import type { JourneyMatch, Player } from "@/types";
+import type { MatchPredictionResult } from "@/lib/prediction/predictionEngine";
 import MatchCard from "./MatchCard";
 
 interface RoundSectionProps {
@@ -11,6 +12,8 @@ interface RoundSectionProps {
   isLocked: boolean;
   canEdit?: boolean;
   showPrediction?: boolean;
+  predictions?: Map<number, MatchPredictionResult>;
+  predictionError?: boolean;
   onSaveRound: (
     matches: {
       matchId: number;
@@ -33,6 +36,8 @@ export default function RoundSection({
   isLocked,
   canEdit = false,
   showPrediction = false,
+  predictions,
+  predictionError = false,
   onSaveRound,
 }: RoundSectionProps) {
   const [isOpen, setIsOpen] = useState(false);
@@ -236,6 +241,8 @@ export default function RoundSection({
                   scoreB={scoreB}
                   grouped
                   showPrediction={showPrediction}
+                  prediction={predictions?.get(match.id)}
+                  predictionError={predictionError}
                   onScoreChange={(scoreA, scoreB) => {
                     setScores((prev) => ({
                       ...prev,
