@@ -1,4 +1,4 @@
-import { supabase } from "@/lib/supabase";
+import { DB_SCHEMA, supabase } from "@/lib/supabase";
 import type {
   Player,
   PlayerRecord,
@@ -92,7 +92,7 @@ export function startRealtimeSync() {
     .channel("app-realtime")
     .on(
       "postgres_changes",
-      { event: "*", schema: "public", table: "players" },
+      { event: "*", schema: DB_SCHEMA, table: "players" },
       (payload) => {
         const store = usePlayerStore.getState();
         if (payload.eventType === "INSERT") {
@@ -106,7 +106,7 @@ export function startRealtimeSync() {
     )
     .on(
       "postgres_changes",
-      { event: "*", schema: "public", table: "tournaments" },
+      { event: "*", schema: DB_SCHEMA, table: "tournaments" },
       (payload) => {
         const store = useTournamentStore.getState();
         if (payload.eventType === "INSERT") {
@@ -120,7 +120,7 @@ export function startRealtimeSync() {
     )
     .on(
       "postgres_changes",
-      { event: "*", schema: "public", table: "journeys" },
+      { event: "*", schema: DB_SCHEMA, table: "journeys" },
       (payload) => {
         const store = useJourneyStore.getState();
         if (payload.eventType === "INSERT") {
@@ -134,7 +134,7 @@ export function startRealtimeSync() {
     )
     .on(
       "postgres_changes",
-      { event: "*", schema: "public", table: "journeys_matches" },
+      { event: "*", schema: DB_SCHEMA, table: "journeys_matches" },
       (payload) => {
         const store = useJourneyMatchStore.getState();
         const currentJourneyId = store.currentJourneyId;
@@ -163,7 +163,7 @@ export function startRealtimeSync() {
     )
     .on(
       "postgres_changes",
-      { event: "*", schema: "public", table: "journeys_participants" },
+      { event: "*", schema: DB_SCHEMA, table: "journeys_participants" },
       (payload) => {
         const store = useJourneyParticipantStore.getState();
         const currentJourneyId = store.currentJourneyId;

@@ -14,13 +14,17 @@ import { isDeletedTournamentId } from "@/lib/constants";
 import { getJourneyById } from "@/services/journeyService";
 import {
   getPredictionHistory,
-  historyBeforeJourney,
-  type PredictionHistoryMatch,
+  getSavedPredictions,
+  savePredictionsForJourney,
 } from "@/services/predictionService";
+import type { MatchPredictionResult } from "@/lib/prediction/predictionEngine";
 import {
-  predictMatch,
-  type MatchPredictionResult,
-} from "@/lib/prediction/predictionEngine";
+  fromPredictionRow,
+  predictJourneyMatch,
+  rowMatchesPlayers,
+  type MatchPredictionRow,
+  type PredictionHistoryMatch,
+} from "@/lib/prediction/predictionRecords";
 
 import RoundSection from "@/components/journeys/RoundSection";
 import JourneyStandings from "@/components/journeys/JourneyStandings";
@@ -64,6 +68,10 @@ export default function JourneyDetailPage() {
   const [predictionHistory, setPredictionHistory] = useState<
     PredictionHistoryMatch[] | null
   >(null);
+  const [savedPredictions, setSavedPredictions] = useState<{
+    journeyId: number;
+    rows: Map<number, MatchPredictionRow>;
+  } | null>(null);
   const [predictionError, setPredictionError] = useState(false);
   const [fieldsSnapshot, setFieldsSnapshot] = useState<number[]>([]);
 
@@ -130,44 +138,48 @@ export default function JourneyDetailPage() {
   const isCopaKolari =
     tournament?.description?.trim().toLowerCase() === "copa kolari";
 
-  // Pronóstico de cada partido usando solo jornadas anteriores a esta
+  // Pronóstico de cada partido: el guardado al finalizar la jornada si existe
+  // (y sigue correspondiendo a los mismos jugadores); si no, se calcula con
+  // las jornadas anteriores a esta.
   const predictions = useMemo(() => {
     const result = new Map<number, MatchPredictionResult>();
-    if (!predictionHistory || !journey) return result;
+    if (!journey || !predictionHistory) return result;
+    if (savedPredictions?.journeyId !== journey.id) return result;
 
-    const history = historyBeforeJourney(
-      predictionHistory,
-      journey.id,
-      journey.journeyDate,
-    );
     for (const m of matches) {
+      const saved = savedPredictions.rows.get(m.id);
       result.set(
         m.id,
-        predictMatch(
-          history,
-          [m.playerA1Id, m.playerA2Id],
-          [m.playerB1Id, m.playerB2Id],
-          journey.scoreLimit,
-        ),
+        saved && rowMatchesPlayers(saved, m)
+          ? fromPredictionRow(saved)
+          : predictJourneyMatch(predictionHistory, journey, m).result,
       );
     }
     return result;
-  }, [predictionHistory, journey, matches]);
+  }, [predictionHistory, savedPredictions, journey, matches]);
+
+  const loadPredictionData = (targetJourneyId: number) => {
+    setPredictionError(false);
+    void Promise.all([
+      getPredictionHistory(),
+      getSavedPredictions(targetJourneyId),
+    ])
+      .then(([history, rows]) => {
+        setPredictionHistory(history);
+        setSavedPredictions({ journeyId: targetJourneyId, rows });
+      })
+      .catch((err) => {
+        console.error(err);
+        setPredictionError(true);
+      });
+  };
 
   const handleTogglePrediction = () => {
     const next = !showPrediction;
     setShowPrediction(next);
 
-    // Se recarga el historial cada vez que se activa, para incluir cambios recientes
-    if (next) {
-      setPredictionError(false);
-      void getPredictionHistory()
-        .then(setPredictionHistory)
-        .catch((err) => {
-          console.error(err);
-          setPredictionError(true);
-        });
-    }
+    // Se recarga cada vez que se activa, para incluir cambios recientes
+    if (next && journey) loadPredictionData(journey.id);
   };
 
   const matchesByRound = useMemo(() => {
@@ -308,6 +320,17 @@ export default function JourneyDetailPage() {
 
     try {
       await finishJourney(journey.id);
+
+      // Congelar el pronóstico de los partidos jugados de esta jornada
+      try {
+        await savePredictionsForJourney(journey, matches);
+        if (showPrediction) loadPredictionData(journey.id);
+      } catch (err) {
+        console.error(err);
+        window.alert(
+          "La jornada se finalizó, pero no se pudo guardar el pronóstico de sus partidos.",
+        );
+      }
     } finally {
       setIsFinishing(false);
     }

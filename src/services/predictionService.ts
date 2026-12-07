@@ -1,16 +1,19 @@
 import { supabase } from "@/lib/supabase";
-import type { HistoryMatch } from "@/lib/prediction/predictionEngine";
+import {
+  predictJourneyMatch,
+  rowMatchesPlayers,
+  toPredictionRow,
+  type MatchPredictionRow,
+  type PredictionHistoryMatch,
+  type PredictionJourney,
+  type PredictionMatch,
+} from "@/lib/prediction/predictionRecords";
 
 const MATCHES_TABLE = "journeys_matches";
 const JOURNEYS_TABLE = "journeys";
 const TOURNAMENTS_TABLE = "tournaments";
+const PREDICTIONS_TABLE = "match_predictions";
 const PAGE_SIZE = 1000;
-
-/** Partido histórico con la jornada a la que pertenece (para filtrar por fecha) */
-export interface PredictionHistoryMatch extends HistoryMatch {
-  journeyId: number;
-  journeyDate: string;
-}
 
 interface MatchRow {
   journey_id: number;
@@ -76,18 +79,50 @@ export async function getPredictionHistory(): Promise<PredictionHistoryMatch[]> 
     }));
 }
 
-/**
- * Partidos de jornadas anteriores a la indicada: fecha anterior, o misma
- * fecha con id menor (jornada creada antes ese mismo día).
- */
-export function historyBeforeJourney(
-  history: PredictionHistoryMatch[],
+/** Pronósticos guardados de una jornada, por id de partido */
+export async function getSavedPredictions(
   journeyId: number,
-  journeyDate: string,
-): PredictionHistoryMatch[] {
-  return history.filter(
-    (m) =>
-      m.journeyDate < journeyDate ||
-      (m.journeyDate === journeyDate && m.journeyId < journeyId),
+): Promise<Map<number, MatchPredictionRow>> {
+  const { data, error } = await supabase
+    .from(PREDICTIONS_TABLE)
+    .select("*")
+    .eq("journey_id", journeyId);
+  if (error) throw error;
+
+  return new Map(
+    ((data ?? []) as MatchPredictionRow[]).map((row) => [Number(row.match_id), row]),
   );
+}
+
+/**
+ * Guarda el pronóstico de los partidos jugados de la jornada (se llama al
+ * finalizarla). Un pronóstico ya guardado no se recalcula; solo se reemplaza
+ * si el partido cambió de jugadores después de guardarlo.
+ */
+export async function savePredictionsForJourney(
+  journey: PredictionJourney,
+  matches: (PredictionMatch & { scoreA: number; scoreB: number })[],
+): Promise<number> {
+  const played = matches.filter((m) => m.scoreA + m.scoreB > 0);
+  if (played.length === 0) return 0;
+
+  const saved = await getSavedPredictions(journey.id);
+  const pending = played.filter((m) => {
+    const row = saved.get(m.id);
+    return !row || !rowMatchesPlayers(row, m);
+  });
+  if (pending.length === 0) return 0;
+
+  const history = await getPredictionHistory();
+  const rows = pending.map((m) => {
+    const { result, historyMatches } = predictJourneyMatch(history, journey, m);
+    return toPredictionRow(journey, m, result, historyMatches);
+  });
+
+  const { error } = await supabase
+    .from(PREDICTIONS_TABLE)
+    .upsert(rows, { onConflict: "match_id" });
+  if (error) throw error;
+
+  return rows.length;
 }
