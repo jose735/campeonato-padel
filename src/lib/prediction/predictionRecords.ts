@@ -11,7 +11,7 @@ import {
   type PredictionConfidence,
 } from "./predictionEngine.ts";
 
-export const PREDICTION_MODEL_VERSION = "1.0";
+export const PREDICTION_MODEL_VERSION = "1.1";
 
 /** Partido histórico con la jornada a la que pertenece (para filtrar por fecha) */
 export interface PredictionHistoryMatch extends HistoryMatch {
@@ -51,6 +51,10 @@ export interface MatchPredictionRow {
   scores: { scoreA: number; scoreB: number }[];
   confidence: PredictionConfidence;
   confidence_factor: number;
+  /** Confianza global v1.1 (null en pronósticos del modelo 1.0) */
+  confidence_score: number | null;
+  /** Factor de corrección por falta de historial (1 = sin corrección) */
+  history_factor: number;
   history_matches: number;
   model_version: string;
   params: Record<string, number>;
@@ -115,6 +119,9 @@ export function toPredictionRow(
     scores: result.scores,
     confidence: result.confidence,
     confidence_factor: round(result.confidenceFactor, 5),
+    confidence_score:
+      result.confidenceScore === null ? null : round(result.confidenceScore, 5),
+    history_factor: round(result.historyFactor, 5),
     history_matches: historyMatches,
     model_version: PREDICTION_MODEL_VERSION,
     params: { ...PREDICTION_PARAMS },
@@ -129,7 +136,9 @@ export function fromPredictionRow(row: MatchPredictionRow): MatchPredictionResul
     winB: Number(row.prob_win_b),
     scores: row.scores,
     confidence: row.confidence,
+    confidenceScore: row.confidence_score == null ? null : Number(row.confidence_score),
     confidenceFactor: Number(row.confidence_factor),
+    historyFactor: row.history_factor == null ? 1 : Number(row.history_factor),
     pointProbabilityA: Number(row.point_prob_a),
   };
 }

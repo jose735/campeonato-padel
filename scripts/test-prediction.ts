@@ -15,6 +15,11 @@ import {
   predictMatch,
   rivalRecord,
   roundPercentages,
+  historyCorrectionFactor,
+  correctedDistribution,
+  outcomeFromDistribution,
+  confidenceScore,
+  confidenceLevel,
 } from "../src/lib/prediction/predictionEngine.ts";
 
 let passed = 0;
@@ -112,14 +117,15 @@ test("Sección 3.3: RR_CONVERTIDO mezcla formatos 16 y 24", () => {
   near((expectedResult(16, p) + 2 * expectedResult(24, p)) / 3, 2 / 3, 1e-9);
 });
 
-test("Sección 10: cuatro jugadores nuevos → parejo y sin historial", () => {
+test("Sección 10: cuatro jugadores nuevos → parejo y confianza Baja", () => {
   for (const [n, w, e, s] of [[16, 40.18, 19.64, "8-8"], [24, 41.94, 16.12, "12-12"]] as const) {
     const r = predictMatch([], [1, 2], [3, 4], n);
     near(r.winA, w, 0.006);
     near(r.draw, e, 0.006);
     near(r.winB, w, 0.006);
     assert.equal(r.scores.map((x) => `${x.scoreA}-${x.scoreB}`).join("|"), s);
-    assert.equal(r.confidence, "Sin historial");
+    assert.equal(r.confidence, "Baja");
+    assert.equal(r.historyFactor, 0.5);
   }
 });
 
@@ -163,6 +169,55 @@ test("Redondeo: los porcentajes siempre suman 100", () => {
       );
     }
   }
+});
+
+test("v1.1 §1: factor de corrección por falta de historial", () => {
+  const cases: [number, number][] = [[0, 0.5], [2, 0.55], [5, 0.625], [8, 0.7], [10, 0.75], [15, 0.875], [20, 1], [67, 1]];
+  for (const [pj, factor] of cases) near(historyCorrectionFactor(pj), factor, 1e-12, `PJ_MIN=${pj}`);
+});
+
+test("v1.1 §2: ejemplo 89/6/5 con factor 0,70 → 75/9/16", () => {
+  const pAB = 0.6403; // Javi / Manu vs. Jota / Rulo (Jota con 8 partidos)
+  const original = outcomeFromDistribution(correctedDistribution(pAB, 24, 1), 24);
+  assert.deepEqual(roundPercentages(original.winA, original.draw, original.winB), [89, 6, 5]);
+  const fixed = outcomeFromDistribution(correctedDistribution(pAB, 24, 0.7), 24);
+  assert.deepEqual(roundPercentages(fixed.winA, fixed.draw, fixed.winB), [75, 9, 16]);
+  assert.equal(fixed.scores.map((x) => `${x.scoreA}-${x.scoreB}`).join("|"), "15-9");
+  // La distribución corregida sigue sumando 1
+  near(correctedDistribution(pAB, 24, 0.7).reduce((a, b) => a + b, 0), 1, 1e-12);
+});
+
+test("v1.1: confianza global de los partidos de validación", () => {
+  // Juan E / Javi vs. Guido / Rulo
+  const s1 = confidenceScore({ individual: [112, 91, 84, 67], pairAB: 10, pairCD: 5, rivalAC: 17, rivalAD: 11, rivalBC: 18, rivalBD: 13 });
+  near(s1, 0.765, 0.0005);
+  assert.equal(confidenceLevel(s1, 67), "Alta");
+  // Javi / Manu vs. Jota / Rulo
+  const s2 = confidenceScore({ individual: [91, 83, 8, 67], pairAB: 8, pairCD: 0, rivalAC: 1, rivalAD: 13, rivalBC: 1, rivalBD: 11 });
+  near(s2, 0.486, 0.0005);
+  assert.equal(confidenceLevel(s2, 8), "Baja");
+});
+
+test("v1.1 §7: topes de la confianza según el jugador menos conocido", () => {
+  assert.equal(confidenceLevel(0.9, 4), "Baja");
+  assert.equal(confidenceLevel(0.9, 5), "Media");
+  assert.equal(confidenceLevel(0.9, 19), "Media");
+  assert.equal(confidenceLevel(0.9, 20), "Alta");
+  assert.equal(confidenceLevel(0.6, 30), "Media");
+  assert.equal(confidenceLevel(0.4, 30), "Baja");
+  assert.equal(confidenceScore({ individual: [0, 0, 0, 0], pairAB: 0, pairCD: 0, rivalAC: 0, rivalAD: 0, rivalBC: 0, rivalBD: 0 }), 0);
+});
+
+test("v1.1: sin corrección cuando los cuatro tienen 20 o más partidos", () => {
+  const history: HistoryMatch[] = [];
+  for (let i = 0; i < 20; i++) {
+    history.push({ teamA: [1, 2], teamB: [3, 4], scoreA: 14, scoreB: 10 });
+  }
+  const r = predictMatch(history, [1, 2], [3, 4], 24);
+  assert.equal(r.historyFactor, 1);
+  const plain = outcomeFromPointProbability(r.pointProbabilityA, 24);
+  near(r.winA, plain.winA, 1e-9);
+  near(r.draw, plain.draw, 1e-9);
 });
 
 console.log(`\n${passed} pruebas OK`);

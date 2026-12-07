@@ -33,9 +33,23 @@ export const PREDICTION_PARAMS = {
   /** Límites para LOGIT */
   logitMin: 0.05,
   logitMax: 0.95,
-  /** Umbrales del nivel de confianza (promedio de los 10 FC) */
-  confidenceHigh: 0.6,
-  confidenceMedium: 0.35,
+  /** Corrección por falta de historial (v1.1) */
+  /** Partidos del jugador menos conocido a partir de los cuales no se corrige */
+  historyFullMatches: 20,
+  /** Factor mínimo de la corrección (jugador sin partidos) */
+  historyMinFactor: 0.5,
+  /** Confianza global (v1.1): pesos */
+  confidenceWeightIndividualAvg: 0.4,
+  confidenceWeightIndividualMin: 0.3,
+  confidenceWeightFamiliarityAvg: 0.2,
+  confidenceWeightFamiliarityMin: 0.1,
+  /** Confianza global: umbrales Alta / Media */
+  confidenceHigh: 0.75,
+  confidenceMedium: 0.5,
+  /** Menos partidos que esto en algún jugador → confianza Baja obligatoria */
+  confidenceMinMatchesForMedium: 5,
+  /** Menos partidos que esto en algún jugador → confianza como máximo Media */
+  confidenceMinMatchesForHigh: 20,
 } as const;
 
 /* ------------------------------------------------------------------ */
@@ -62,6 +76,7 @@ export interface StatRecord {
   byFormat: Map<number, number>;
 }
 
+/** "Sin historial" solo aparece en pronósticos guardados con el modelo 1.0 */
 export type PredictionConfidence = "Alta" | "Media" | "Baja" | "Sin historial";
 
 export interface MatchPredictionResult {
@@ -72,9 +87,13 @@ export interface MatchPredictionResult {
   /** Marcador(es) más probable(s); más de uno si empatan en probabilidad */
   scores: { scoreA: number; scoreB: number }[];
   confidence: PredictionConfidence;
-  /** Promedio de los 10 factores de confianza (0–1) */
+  /** Confianza global (0–1) según la fórmula v1.1; null en pronósticos 1.0 */
+  confidenceScore: number | null;
+  /** Promedio de los 10 factores de confianza (0–1), criterio del modelo 1.0 */
   confidenceFactor: number;
-  /** Probabilidad de que la pareja A gane un punto (0–1) */
+  /** Factor de corrección por falta de historial (1 = sin corrección) */
+  historyFactor: number;
+  /** Probabilidad de que la pareja A gane un punto (0–1), antes de la corrección */
   pointProbabilityA: number;
 }
 
@@ -230,11 +249,76 @@ export function rivalRecord(history: HistoryMatch[], player: number, rival: numb
 /* Pronóstico                                                          */
 /* ------------------------------------------------------------------ */
 
-export function confidenceLevel(avgFc: number): PredictionConfidence {
-  if (avgFc === 0) return "Sin historial";
-  if (avgFc >= PREDICTION_PARAMS.confidenceHigh) return "Alta";
-  if (avgFc >= PREDICTION_PARAMS.confidenceMedium) return "Media";
-  return "Baja";
+/** Factor de corrección por falta de historial: 0,50 + 0,50 × MIN(PJ_MIN / 20, 1) */
+export function historyCorrectionFactor(pjMin: number): number {
+  const P = PREDICTION_PARAMS;
+  return P.historyMinFactor + (1 - P.historyMinFactor) * Math.min(pjMin / P.historyFullMatches, 1);
+}
+
+/**
+ * Distribución de marcadores corregida:
+ * P_FINAL(k) = factor × P_ORIGINAL(k) + (1 − factor) × P_NEUTRAL(k), con p = 0,50.
+ */
+export function correctedDistribution(pAB: number, n: number, factor: number): number[] {
+  const original = binomialDistribution(n, pAB);
+  if (factor >= 1) return original;
+  const neutral = binomialDistribution(n, 0.5);
+  return original.map((v, k) => factor * v + (1 - factor) * neutral[k]);
+}
+
+/** Datos de partidos jugados que usa la confianza global */
+export interface ConfidenceInputs {
+  /** PJ individuales de A, B, C, D */
+  individual: [number, number, number, number];
+  /** PJ como pareja de A+B y de C+D */
+  pairAB: number;
+  pairCD: number;
+  /** PJ como rivales: A-C, A-D, B-C, B-D */
+  rivalAC: number;
+  rivalAD: number;
+  rivalBC: number;
+  rivalBD: number;
+}
+
+/** Confianza global (v1.1) entre 0 y 1 */
+export function confidenceScore(x: ConfidenceInputs): number {
+  const P = PREDICTION_PARAMS;
+  const ci = x.individual.map((pj) => confidenceFactor(pj, P.kIndividual));
+  const ciAvg = ci.reduce((s, v) => s + v, 0) / 4;
+  const ciMin = Math.min(...ci);
+
+  const cpAB = confidenceFactor(x.pairAB, P.kPair);
+  const cpCD = confidenceFactor(x.pairCD, P.kPair);
+  const crAC = confidenceFactor(x.rivalAC, P.kRival);
+  const crAD = confidenceFactor(x.rivalAD, P.kRival);
+  const crBC = confidenceFactor(x.rivalBC, P.kRival);
+  const crBD = confidenceFactor(x.rivalBD, P.kRival);
+
+  // Familiaridad de cada jugador con los otros tres (divisor fijo 3)
+  const familiarity = [
+    (cpAB + crAC + crAD) / 3,
+    (cpAB + crBC + crBD) / 3,
+    (cpCD + crAC + crBC) / 3,
+    (cpCD + crAD + crBD) / 3,
+  ];
+  const fAvg = familiarity.reduce((s, v) => s + v, 0) / 4;
+  const fMin = Math.min(...familiarity);
+
+  return (
+    P.confidenceWeightIndividualAvg * ciAvg +
+    P.confidenceWeightIndividualMin * ciMin +
+    P.confidenceWeightFamiliarityAvg * fAvg +
+    P.confidenceWeightFamiliarityMin * fMin
+  );
+}
+
+/** Nivel de confianza a partir del valor global y del PJ del jugador menos conocido */
+export function confidenceLevel(score: number, pjMin: number): PredictionConfidence {
+  const P = PREDICTION_PARAMS;
+  if (pjMin < P.confidenceMinMatchesForMedium) return "Baja";
+  const level = score >= P.confidenceHigh ? "Alta" : score >= P.confidenceMedium ? "Media" : "Baja";
+  if (pjMin < P.confidenceMinMatchesForHigh && level === "Alta") return "Media";
+  return level;
 }
 
 /**
@@ -270,7 +354,11 @@ export function roundPercentages(
 
 /** Probabilidades y marcador a partir de la probabilidad por punto de A */
 export function outcomeFromPointProbability(pAB: number, n: number) {
-  const dist = binomialDistribution(n, pAB);
+  return outcomeFromDistribution(binomialDistribution(n, pAB), n);
+}
+
+/** Probabilidades y marcador(es) más probable(s) a partir de la distribución P(k) */
+export function outcomeFromDistribution(dist: number[], n: number) {
   let winA = 0;
   let draw = 0;
   let winB = 0;
@@ -348,7 +436,23 @@ export function predictMatch(
   const finalStrength = P.coefIndividual * VI + P.coefPair * VC + P.coefRival * VR;
   const pAB = sigmoid(finalStrength);
 
-  // 5. Nivel de confianza: promedio de los 10 FC
+  // 5. Corrección por falta de historial (sobre cada marcador posible)
+  const pjMin = Math.min(indA.pj, indB.pj, indC.pj, indD.pj);
+  const historyFactor = historyCorrectionFactor(pjMin);
+  const outcome = outcomeFromDistribution(correctedDistribution(pAB, n, historyFactor), n);
+
+  // 6. Confianza global (independiente de las probabilidades)
+  const score = confidenceScore({
+    individual: [indA.pj, indB.pj, indC.pj, indD.pj],
+    pairAB: parAB.pj,
+    pairCD: parCD.pj,
+    rivalAC: rivAC.pj,
+    rivalAD: rivAD.pj,
+    rivalBC: rivBC.pj,
+    rivalBD: rivBD.pj,
+  });
+
+  // Promedio de los 10 FC (criterio del modelo 1.0; se guarda como referencia)
   const fcs = [
     confidenceFactor(indA.pj, P.kIndividual),
     confidenceFactor(indB.pj, P.kIndividual),
@@ -364,9 +468,11 @@ export function predictMatch(
   const avgFc = fcs.reduce((s, v) => s + v, 0) / fcs.length;
 
   return {
-    ...outcomeFromPointProbability(pAB, n),
-    confidence: confidenceLevel(avgFc),
+    ...outcome,
+    confidence: confidenceLevel(score, pjMin),
+    confidenceScore: score,
     confidenceFactor: avgFc,
+    historyFactor,
     pointProbabilityA: pAB,
   };
 }

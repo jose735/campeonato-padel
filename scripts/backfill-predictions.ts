@@ -10,7 +10,8 @@
  *   node --env-file=.env scripts/backfill-predictions.ts --read public --write testing > backfill.sql
  *   node --env-file=.env scripts/backfill-predictions.ts --read testing --write testing --apply
  *
- * Los pronósticos ya guardados no se tocan (on conflict do nothing).
+ * Los pronósticos ya guardados no se tocan (on conflict do nothing), salvo
+ * con --overwrite, que los recalcula y reemplaza (p. ej. al cambiar la fórmula).
  */
 import { createClient } from "@supabase/supabase-js";
 import {
@@ -119,10 +120,17 @@ if (process.argv.includes("--apply")) {
   for (let i = 0; i < rows.length; i += 200) {
     const { error } = await writer
       .from("match_predictions")
-      .upsert(rows.slice(i, i + 200), { onConflict: "match_id", ignoreDuplicates: true });
+      .upsert(rows.slice(i, i + 200), {
+        onConflict: "match_id",
+        ignoreDuplicates: !process.argv.includes("--overwrite"),
+      });
     if (error) throw error;
   }
-  console.log(`Guardados (o ya existentes) ${rows.length} pronósticos en ${writeSchema}.match_predictions`);
+  console.log(
+    process.argv.includes("--overwrite")
+      ? `Recalculados ${rows.length} pronósticos en ${writeSchema}.match_predictions`
+      : `Guardados (o ya existentes) ${rows.length} pronósticos en ${writeSchema}.match_predictions`,
+  );
   process.exit(0);
 }
 

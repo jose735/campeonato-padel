@@ -1,3 +1,4 @@
+import { TriangleAlert } from "lucide-react";
 import type { JourneyMatch, Player } from "@/types";
 import {
   roundPercentages,
@@ -348,10 +349,24 @@ export default function MatchCard({
                 </span>{" "}
                 <span
                   className={`font-semibold ${CONFIDENCE_CLASS[prediction.confidence]}`}
-                  title={`Factor de confianza: ${Math.round(prediction.confidenceFactor * 100)}%`}
+                  title={
+                    prediction.confidenceScore === null
+                      ? `Factor de confianza: ${Math.round(prediction.confidenceFactor * 100)}%`
+                      : `Confianza: ${Math.round(prediction.confidenceScore * 100)}%`
+                  }
                 >
                   {prediction.confidence}
                 </span>
+                {prediction.historyFactor < 1 && (
+                  <span
+                    className="ml-1 inline-flex translate-y-0.5 text-warning-600"
+                    title={`Historial limitado: pronóstico ajustado (factor ${prediction.historyFactor.toFixed(2).replace(".", ",")})`}
+                    aria-label="Historial limitado"
+                    role="img"
+                  >
+                    <TriangleAlert size={14} aria-hidden="true" />
+                  </span>
+                )}
               </span>
             </>
           ) : predictionError ? (
