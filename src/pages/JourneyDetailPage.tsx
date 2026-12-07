@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { Flag, RotateCcw, X } from "lucide-react";
+import { Eye, EyeOff, Flag, RotateCcw, X } from "lucide-react";
 
 import copaKolariImg from "@/assets/copa-kolari-imagen-v2.png";
 
@@ -51,6 +51,7 @@ export default function JourneyDetailPage() {
   const [isReopening, setIsReopening] = useState(false);
   const [isImageOpen, setIsImageOpen] = useState(false);
   const [isFieldsModalOpen, setIsFieldsModalOpen] = useState(false);
+  const [showPrediction, setShowPrediction] = useState(false);
   const [fieldsSnapshot, setFieldsSnapshot] = useState<number[]>([]);
 
   const isValidId = Boolean(journeyId) && !Number.isNaN(journeyId);
@@ -367,6 +368,22 @@ export default function JourneyDetailPage() {
                 </Button>
               )}
 
+              {matches.length > 0 && (
+                <Button
+                  variant="secondary"
+                  icon={showPrediction ? EyeOff : Eye}
+                  onClick={() => setShowPrediction((v) => !v)}
+                  aria-pressed={showPrediction}
+                  className={
+                    showPrediction
+                      ? "border-primary-300 bg-primary-50 text-primary-700 hover:bg-primary-100"
+                      : undefined
+                  }
+                >
+                  {showPrediction ? "Ocultar pronóstico" : "Mostrar pronóstico"}
+                </Button>
+              )}
+
               {isLocked && !canReopen && (
                 <span className="self-start rounded-full bg-neutral-100 px-3 py-1.5 text-sm font-medium text-neutral-500">
                   Jornada finalizada
@@ -403,6 +420,7 @@ export default function JourneyDetailPage() {
                 scoreLimit={journey.scoreLimit}
                 isLocked={isLocked}
                 canEdit={canEdit && !isDeleted}
+                showPrediction={showPrediction}
                 onSaveRound={handleSaveRound}
               />
             ))}

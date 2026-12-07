@@ -14,6 +14,58 @@ interface MatchCardProps {
   ) => void;
   /** Cuando es true, se renderiza sin borde/sombra propios (para agrupar en RoundSection) */
   grouped?: boolean;
+  /** Muestra la franja de pronóstico encima de la barra de proporción */
+  showPrediction?: boolean;
+}
+
+type PredictionConfidence = "Alta" | "Media" | "Baja";
+
+interface MatchPrediction {
+  win: number;
+  draw: number;
+  loss: number;
+  scoreA: number;
+  scoreB: number;
+  confidence: PredictionConfidence;
+}
+
+/** Valores fijos hasta definir la fórmula de pronóstico */
+const PLACEHOLDER_PREDICTION: MatchPrediction = {
+  win: 35,
+  draw: 25,
+  loss: 40,
+  scoreA: 8,
+  scoreB: 16,
+  confidence: "Alta",
+};
+
+const CONFIDENCE_CLASS: Record<PredictionConfidence, string> = {
+  Alta: "text-success-700",
+  Media: "text-warning-700",
+  Baja: "text-danger-700",
+};
+
+function PredictionDot({
+  color,
+  label,
+  value,
+}: {
+  color: string;
+  label: string;
+  value: number;
+}) {
+  return (
+    <span className="inline-flex items-center gap-1.5" title={label}>
+      <span
+        className={`h-2.5 w-2.5 shrink-0 rounded-full ${color}`}
+        aria-hidden="true"
+      />
+      <span className="sr-only">{label}</span>
+      <span className="font-semibold tabular-nums text-neutral-700">
+        {value}%
+      </span>
+    </span>
+  );
 }
 
 function getPlayer(players: Player[], id: number): Player | undefined {
@@ -100,6 +152,7 @@ export default function MatchCard({
   scoreB,
   onScoreChange,
   grouped = false,
+  showPrediction = false,
 }: MatchCardProps) {
   const registered = isRegistered(match);
 
@@ -214,6 +267,41 @@ export default function MatchCard({
           onScoreChange={handleScoreBChange}
         />
       </div>
+
+      {/* Pronóstico (por ahora valores fijos) */}
+      {showPrediction && (
+        <div className="flex items-center justify-center gap-3 border-t border-neutral-100 bg-neutral-50 px-3 py-1.5 text-[13px] text-neutral-500">
+          <PredictionDot
+            color="bg-success-500"
+            label="Victoria"
+            value={PLACEHOLDER_PREDICTION.win}
+          />
+          <PredictionDot
+            color="bg-warning-500"
+            label="Empate"
+            value={PLACEHOLDER_PREDICTION.draw}
+          />
+          <PredictionDot
+            color="bg-danger-500"
+            label="Derrota"
+            value={PLACEHOLDER_PREDICTION.loss}
+          />
+          <span className="text-neutral-300" aria-hidden="true">
+            |
+          </span>
+          <span>
+            <span className="font-semibold tabular-nums text-primary-700">
+              ({PLACEHOLDER_PREDICTION.scoreA} - {PLACEHOLDER_PREDICTION.scoreB}
+              )
+            </span>{" "}
+            <span
+              className={`font-semibold ${CONFIDENCE_CLASS[PLACEHOLDER_PREDICTION.confidence]}`}
+            >
+              {PLACEHOLDER_PREDICTION.confidence}
+            </span>
+          </span>
+        </div>
+      )}
 
       {/* Barra de proporción */}
       {!isEditing && registered && (

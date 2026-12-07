@@ -10,6 +10,7 @@ interface RoundSectionProps {
   scoreLimit: number;
   isLocked: boolean;
   canEdit?: boolean;
+  showPrediction?: boolean;
   onSaveRound: (
     matches: {
       matchId: number;
@@ -31,6 +32,7 @@ export default function RoundSection({
   scoreLimit,
   isLocked,
   canEdit = false,
+  showPrediction = false,
   onSaveRound,
 }: RoundSectionProps) {
   const [isOpen, setIsOpen] = useState(false);
@@ -233,6 +235,7 @@ export default function RoundSection({
                   scoreA={scoreA}
                   scoreB={scoreB}
                   grouped
+                  showPrediction={showPrediction}
                   onScoreChange={(scoreA, scoreB) => {
                     setScores((prev) => ({
                       ...prev,
