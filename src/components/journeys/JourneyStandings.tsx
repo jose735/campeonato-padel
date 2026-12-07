@@ -1,14 +1,17 @@
 import { useState } from "react";
-import type { StandingRow } from "@/lib/standings";
+import { formatFac, type StandingRow } from "@/lib/standings";
 import type { Player } from "@/types";
 import { usePlayerStore } from "@/store/player-store";
 import PlayerStatsModal from "@/components/players/PlayerStatsModal";
 import PlayerHistoryModal from "@/components/players/PlayerHistoryModal";
+import type { PlayerStatsScope } from "@/services/playerStatsService";
 
 interface JourneyStandingsProps {
   standings: StandingRow[];
   showDecimals?: boolean;
   variant?: "general" | "ponderada";
+  /** Alcance de la tabla; se pasa al popup de estadísticas para usar los mismos partidos. */
+  statsScope?: PlayerStatsScope;
 }
 
 function PositionBadge({ position }: { position: number }) {
@@ -43,18 +46,11 @@ function PositionBadge({ position }: { position: number }) {
   );
 }
 
-function formatFac(fac: number | undefined): string {
-  if (fac === undefined) return "—";
-  if (fac === 1) return "1";
-  if (fac === 0.75) return ".75";
-  if (fac === 0.5) return ".5";
-  return fac.toFixed(1);
-}
-
 export default function JourneyStandings({
   standings,
   showDecimals = false,
   variant = "general",
+  statsScope,
 }: JourneyStandingsProps) {
   const isPonderada = variant === "ponderada";
   const players = usePlayerStore((s) => s.players);
@@ -322,6 +318,7 @@ export default function JourneyStandings({
       {statsPlayer && (
         <PlayerStatsModal
           player={statsPlayer}
+          scope={statsScope}
           onClose={() => setStatsPlayer(null)}
         />
       )}

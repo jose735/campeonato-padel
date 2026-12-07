@@ -5,6 +5,10 @@ import {
   buildWeightedStandings,
   type StandingRow,
 } from '@/lib/standings';
+import {
+  getUniqueJourneyDayCountByTournamentId,
+  getUniqueJourneyDayCountForHistorical,
+} from '@/services/journeyService';
 
 const MATCHES_TABLE = 'journeys_matches';
 const JOURNEYS_TABLE = 'journeys';
@@ -57,25 +61,65 @@ export async function getMatchesByPlayerId(playerId: number): Promise<JourneyMat
 }
 
 /**
- * Partidos del jugador solo en jornadas finalizadas (mismo criterio que Ranking).
+ * Alcance de las estadísticas del jugador. Debe coincidir con la tabla desde
+ * la que se abren para que los valores sean iguales:
+ * - all: todas las jornadas finalizadas de todos los torneos.
+ * - tournament: solo las de un torneo (Ranking por torneo).
+ * - historical: solo las de torneos con include_in_historical (Tabla Histórica).
+ */
+export type PlayerStatsScope =
+  | { kind: 'all' }
+  | { kind: 'tournament'; tournamentId: number; label?: string }
+  | { kind: 'historical'; label?: string };
+
+const ALL_SCOPE: PlayerStatsScope = { kind: 'all' };
+
+/** Ids de torneo permitidos por el alcance; null = sin filtro por torneo. */
+async function getScopeTournamentIds(
+  scope: PlayerStatsScope,
+): Promise<Set<number> | null> {
+  if (scope.kind === 'all') return null;
+  if (scope.kind === 'tournament') return new Set([scope.tournamentId]);
+
+  const { data, error } = await supabase
+    .from(TOURNAMENTS_TABLE)
+    .select('id')
+    .eq('include_in_historical', true);
+
+  if (error) throw error;
+  return new Set((data ?? []).map((t) => t.id as number));
+}
+
+/**
+ * Partidos del jugador solo en jornadas finalizadas (mismo criterio que Ranking),
+ * filtrados por el alcance indicado (torneo, tabla histórica o todos).
  */
 async function getFinishedMatchesByPlayerId(
   playerId: number,
+  scope: PlayerStatsScope = ALL_SCOPE,
 ): Promise<JourneyMatch[]> {
   const matches = await getMatchesByPlayerId(playerId);
   if (matches.length === 0) return [];
 
   const journeyIds = [...new Set(matches.map((m) => m.journeyId))];
-  const { data: journeys, error } = await supabase
-    .from(JOURNEYS_TABLE)
-    .select('id, status')
-    .in('id', journeyIds);
+  const [{ data: journeys, error }, allowedTournamentIds] = await Promise.all([
+    supabase
+      .from(JOURNEYS_TABLE)
+      .select('id, status, tournament_id')
+      .in('id', journeyIds),
+    getScopeTournamentIds(scope),
+  ]);
 
   if (error) throw error;
 
   const finishedIds = new Set(
     (journeys ?? [])
       .filter((j) => j.status === 'finished')
+      .filter(
+        (j) =>
+          allowedTournamentIds === null ||
+          allowedTournamentIds.has(j.tournament_id as number),
+      )
       .map((j) => j.id as number),
   );
 
@@ -83,18 +127,39 @@ async function getFinishedMatchesByPlayerId(
 }
 
 /**
- * Estadísticas ponderadas globales del jugador (todos los torneos).
- * Solo considera jornadas finalizadas, igual que el Ranking.
+ * Total de jornadas efectivas (días únicos finalizados) del alcance, con el mismo
+ * criterio que el Ranking. Undefined en 'all': sin FAC fuera de un torneo/histórica.
+ */
+async function getScopeUniqueJourneyDays(
+  scope: PlayerStatsScope,
+): Promise<number | undefined> {
+  if (scope.kind === 'tournament') {
+    return getUniqueJourneyDayCountByTournamentId(scope.tournamentId);
+  }
+  if (scope.kind === 'historical') {
+    return getUniqueJourneyDayCountForHistorical();
+  }
+  return undefined;
+}
+
+/**
+ * Estadísticas ponderadas del jugador dentro del alcance indicado
+ * (por defecto, todos los torneos). Solo jornadas finalizadas, igual que el Ranking.
+ * En alcance de torneo o histórica también calcula FAC y PTS/F como la tabla ponderada.
  */
 export async function getPlayerWeightedStats(
   playerId: number,
   players: Player[],
+  scope: PlayerStatsScope = ALL_SCOPE,
 ): Promise<StandingRow | null> {
-  const finishedMatches = await getFinishedMatchesByPlayerId(playerId);
+  const [finishedMatches, totalUniqueJourneyDays] = await Promise.all([
+    getFinishedMatchesByPlayerId(playerId, scope),
+    getScopeUniqueJourneyDays(scope),
+  ]);
   if (finishedMatches.length === 0) return null;
 
   const standings = calculateStandings(finishedMatches, players);
-  const weighted = buildWeightedStandings(standings);
+  const weighted = buildWeightedStandings(standings, totalUniqueJourneyDays);
   return weighted.find((row) => row.playerId === playerId) ?? null;
 }
 
@@ -254,8 +319,9 @@ function accumulatorsToWeightedRows(
 export async function getPlayerPartnerStats(
   playerId: number,
   players: Player[],
+  scope: PlayerStatsScope = ALL_SCOPE,
 ): Promise<StandingRow[]> {
-  const finishedMatches = await getFinishedMatchesByPlayerId(playerId);
+  const finishedMatches = await getFinishedMatchesByPlayerId(playerId, scope);
   if (finishedMatches.length === 0) return [];
 
   const byPartner = new Map<number, PairStatsAccumulator>();
@@ -282,8 +348,9 @@ export async function getPlayerPartnerStats(
 export async function getPlayerRivalStats(
   playerId: number,
   players: Player[],
+  scope: PlayerStatsScope = ALL_SCOPE,
 ): Promise<StandingRow[]> {
-  const finishedMatches = await getFinishedMatchesByPlayerId(playerId);
+  const finishedMatches = await getFinishedMatchesByPlayerId(playerId, scope);
   if (finishedMatches.length === 0) return [];
 
   const byRival = new Map<number, PairStatsAccumulator>();

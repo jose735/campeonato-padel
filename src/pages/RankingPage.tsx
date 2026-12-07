@@ -18,6 +18,7 @@ import SelectField from "@/components/ui/SelectField";
 import SegmentedControl from "@/components/ui/SegmentedControl";
 import Card from "@/components/ui/Card";
 import type { JourneyMatch } from "@/types";
+import type { PlayerStatsScope } from "@/services/playerStatsService";
 import { supabase } from "@/lib/supabase";
 
 type RankingMode = "general" | "ponderada";
@@ -148,6 +149,21 @@ export default function RankingPage() {
     };
   }, [selectedTournamentId, hasSelection, isHistorical]);
 
+  // Mismo alcance que la tabla: el popup de estadísticas debe usar
+  // los mismos partidos (torneo seleccionado o Tabla Histórica).
+  const statsScope = useMemo<PlayerStatsScope | undefined>(() => {
+    if (isHistorical) return { kind: "historical", label: "Tabla Histórica" };
+    if (typeof selectedTournamentId === "number") {
+      return {
+        kind: "tournament",
+        tournamentId: selectedTournamentId,
+        label: selectableTournaments.find((t) => t.id === selectedTournamentId)
+          ?.description,
+      };
+    }
+    return undefined;
+  }, [isHistorical, selectedTournamentId, selectableTournaments]);
+
   const generalStandings = useMemo(
     () => (hasSelection ? calculateStandings(matches, players) : []),
     [hasSelection, matches, players],
@@ -237,6 +253,7 @@ export default function RankingPage() {
             standings={standings}
             showDecimals={mode === "ponderada"}
             variant={mode === "ponderada" ? "ponderada" : "general"}
+            statsScope={statsScope}
           />
         </Card>
       )}

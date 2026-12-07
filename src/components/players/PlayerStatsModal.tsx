@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
 import { X, BarChart3, Loader2 } from 'lucide-react';
 import type { Player } from '@/types';
-import type { StandingRow } from '@/lib/standings';
+import { formatFac, type StandingRow } from '@/lib/standings';
 import {
   getPlayerWeightedStats,
   getPlayerPartnerStats,
   getPlayerRivalStats,
+  type PlayerStatsScope,
 } from '@/services/playerStatsService';
 import { usePlayerStore } from '@/store/player-store';
 import PlayerAvatar from '@/components/players/PlayerAvatar';
@@ -13,6 +14,12 @@ import SegmentedControl from '@/components/ui/SegmentedControl';
 
 interface PlayerStatsModalProps {
   player: Player;
+  /**
+   * Alcance de las estadísticas. Desde el Ranking debe ser el mismo torneo
+   * (o la Tabla Histórica) que la tabla, para que los valores coincidan.
+   * Si se omite, se usan todos los torneos.
+   */
+  scope?: PlayerStatsScope;
   onClose: () => void;
 }
 
@@ -204,7 +211,7 @@ function MiniRankingTable({
   );
 }
 
-export default function PlayerStatsModal({ player, onClose }: PlayerStatsModalProps) {
+export default function PlayerStatsModal({ player, scope, onClose }: PlayerStatsModalProps) {
   const players = usePlayerStore((s) => s.players);
   const [tab, setTab] = useState<StatsTab>('general');
   const [stats, setStats] = useState<StandingRow | null>(null);
@@ -221,9 +228,9 @@ export default function PlayerStatsModal({ player, onClose }: PlayerStatsModalPr
       setError(null);
       try {
         const [row, partners, rivals] = await Promise.all([
-          getPlayerWeightedStats(player.id, players),
-          getPlayerPartnerStats(player.id, players),
-          getPlayerRivalStats(player.id, players),
+          getPlayerWeightedStats(player.id, players, scope),
+          getPlayerPartnerStats(player.id, players, scope),
+          getPlayerRivalStats(player.id, players, scope),
         ]);
         if (!cancelled) {
           setStats(row);
@@ -245,7 +252,7 @@ export default function PlayerStatsModal({ player, onClose }: PlayerStatsModalPr
     return () => {
       cancelled = true;
     };
-  }, [player.id, players]);
+  }, [player.id, players, scope]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -284,6 +291,9 @@ export default function PlayerStatsModal({ player, onClose }: PlayerStatsModalPr
               <p className="flex items-center gap-1.5 text-sm text-neutral-500">
                 <BarChart3 size={14} />
                 Estadísticas ponderadas
+                {scope && scope.kind !== 'all' && scope.label
+                  ? ` · ${scope.label}`
+                  : ''}
               </p>
             </div>
           </div>
@@ -324,7 +334,20 @@ export default function PlayerStatsModal({ player, onClose }: PlayerStatsModalPr
               </p>
             ) : (
               <div className="grid grid-cols-3 gap-2">
-                <StatCell label="Pts por partido" value={stats.points.toFixed(2)} highlight />
+                {stats.pointsFinal !== undefined ? (
+                  <>
+                    {/* Mismo valor que la columna PTS/F del Ranking (PTS/P × FAC) */}
+                    <StatCell
+                      label="Pts finales (PTS/F)"
+                      value={stats.pointsFinal.toFixed(2)}
+                      highlight
+                    />
+                    <StatCell label="Pts por partido" value={stats.points.toFixed(2)} />
+                    <StatCell label="Factor asistencia" value={formatFac(stats.fac)} />
+                  </>
+                ) : (
+                  <StatCell label="Pts por partido" value={stats.points.toFixed(2)} highlight />
+                )}
                 <StatCell
                   label="Dif por partido"
                   value={formatDif(stats.difference)}

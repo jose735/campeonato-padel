@@ -257,6 +257,15 @@ export function computeFac(
   return 0.5;
 }
 
+/** Formato corto del FAC para tablas y popups: 1 | .75 | .5 */
+export function formatFac(fac: number | undefined): string {
+  if (fac === undefined) return "—";
+  if (fac === 1) return "1";
+  if (fac === 0.75) return ".75";
+  if (fac === 0.5) return ".5";
+  return fac.toFixed(1);
+}
+
 /**
  * Convierte standings generales a tabla ponderada:
  * pts y diferencia divididos por partidos jugados.
